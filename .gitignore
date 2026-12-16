@@ -1,0 +1,9 @@
+node_modules/
+*.TMP
+*.log
+.DS_Store
+# Local runtime state (the plugin keeps it under $DSH_HOME/daily-news)
+cache/
+state.json
+panel-config.json
+digests/

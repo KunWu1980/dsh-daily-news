@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Current hotspots",
+    "description": "A newsroom-style Chinese hotspot digest: Chinese hot lists (Zhihu, Baidu, Weibo), 21 world publishers (headlines auto-translated into Chinese) and the daily 60-second brief are fused into one 20-row ranking, with watch-topic boosting. Keyless by default through the public 60s API, with an optional Zhihu official search Access Secret for deeper results. Opening the sidebar panel refreshes immediately; also includes a daily schedule, catch-up runs, cached fallback with honest source health, cross-source deduplication, the daily_news chat tool and webhook delivery."
+  }
+}
