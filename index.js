@@ -34,6 +34,7 @@ const VERSION = (() => {
 const PERSIST_KEYS = [
   'enabled', 'time', 'itemCount', 'newsCount', 'sources', 'zhihuSecret',
   'worldEnabled', 'worldTranslation', 'worldSources', 'focusTopics',
+  'fontSize', 'fontFamily',
 ];
 /** Daily ceiling for the keyless translation route, in source characters. */
 const KEYLESS_DAILY_CHARS = 4500;
@@ -490,6 +491,33 @@ export function apply(ctx, rawConfig) {
     return maskConfig(live);
   }
 
+  /** Drop archived digests (optionally keeping the one for `keepDate`). */
+  async function purgeHistory(opts = {}) {
+    const keep = opts.keepToday === false ? null : dateKeyOf(new Date(), live);
+    const dirPath = dir();
+    const removed = [];
+    try {
+      for (const date of store.listDigestDates(dirPath)) {
+        if (keep && date === keep) continue;
+        for (const ext of ['json', 'md']) {
+          const file = path.join(dirPath, 'digests', `${date}.${ext}`);
+          try {
+            fs.rmSync(file, { force: true });
+          } catch { /* ignore */ }
+        }
+        removed.push(date);
+      }
+      // Without an archived digest the next tick must be allowed to regenerate it.
+      const st = store.readState(dirPath) || {};
+      if (!keep || !store.readDigest(dirPath, keep)) {
+        store.writeState(dirPath, { ...st, lastRunDate: null, lastAttemptDate: null, lastStatus: null, lastError: null });
+      }
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+    return { ok: true, removed, kept: keep, dates: store.listDigestDates(dir()) };
+  }
+
   async function tick(reason) {
     if (!live.enabled) return;
     const now = new Date();
@@ -525,6 +553,7 @@ export function apply(ctx, rawConfig) {
       runNow,
       redeliver,
       updateConfig,
+      purgeHistory,
     });
     if (typeof dispose === 'function') ctx.effect(() => dispose);
   } catch (e) {

@@ -183,6 +183,8 @@ test('host apply: tool, digest run, API routes, config overlay', async () => {
       zhihuSecret: 'my-secret',
       focusTopics: 'G20，珠海航展\n俄乌冲突',
       worldSources: ['bbc', 'reuters'],
+      fontSize: 16,
+      fontFamily: 'serif',
     });
     assert.equal(saved.status, 200);
     assert.equal(saved.json.config.time, '09:30');
@@ -190,12 +192,29 @@ test('host apply: tool, digest run, API routes, config overlay', async () => {
     assert.equal(saved.json.status.zhihuConfigured, true);
     assert.deepEqual(saved.json.config.focusTopics, ['G20', '珠海航展', '俄乌冲突']);
     assert.deepEqual(saved.json.config.worldSources, ['bbc', 'reuters']);
+    assert.equal(saved.json.config.fontSize, 16);
+    assert.equal(saved.json.config.fontFamily, 'serif');
 
     const overlay = JSON.parse(fs.readFileSync(path.join(dir, 'panel-config.json'), 'utf8'));
     assert.equal(overlay.time, '09:30');
     assert.equal(overlay.zhihuSecret, 'my-secret');
     assert.deepEqual(overlay.focusTopics, ['G20', '珠海航展', '俄乌冲突']);
+    assert.equal(overlay.fontFamily, 'serif');
     assert.equal(overlay.enabled, undefined, 'untouched defaults are not persisted');
+
+    // POST purge: keep today's digest, drop older archives
+    const yesterday = (() => {
+      const d = new Date(`${today}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() - 1);
+      return d.toISOString().slice(0, 10);
+    })();
+    fs.writeFileSync(path.join(dir, 'digests', `${yesterday}.json`), JSON.stringify({ date: yesterday }));
+    fs.writeFileSync(path.join(dir, 'digests', `${yesterday}.md`), '# old');
+    const purged = await callRoute(routes[0].handler, 'POST', '/daily-news/api/purge', { keepToday: true });
+    assert.equal(purged.status, 200);
+    assert.deepEqual(purged.json.result.removed, [yesterday]);
+    assert.equal(fs.existsSync(path.join(dir, 'digests', `${yesterday}.md`)), false);
+    assert.equal(fs.existsSync(path.join(dir, 'digests', `${today}.json`)), true, 'today is kept');
 
     // redo again: zhihu official search item included now
     const markdown2 = await tool.execute({ action: 'redo' });
