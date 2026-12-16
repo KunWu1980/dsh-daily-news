@@ -1,53 +1,61 @@
 {
-  "name": "dsh-daily-news",
-  "version": "0.3.0",
-  "description": "此刻热点：把国内热榜、21 家国际媒体与每日要闻融合成一张 20 条榜单（国际标题自动译中），可自定义关注话题；编辑部大屏风格，零 key 开箱即用，打开面板即刷新，带定时补跑、去重缓存与 webhook 投递。",
-  "license": "MIT",
-  "type": "module",
-  "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
-    "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg",
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "index.js",
-    "lib",
-    "client.js",
-    "cordis.patch.yml",
-    "locale/*.json",
-    "icon.svg",
-    "README.md",
-    "LICENSE"
-  ],
-  "keywords": [
-    "dsh-plugin",
-    "deepseek-harness",
-    "dsh",
-    "news",
-    "daily-digest",
-    "hot-list",
-    "zhihu",
-    "60s"
-  ],
-  "engines": {
-    "node": ">=22.19.0",
-    "dsh": "^0.2.3-alpha.4"
-  },
-  "scripts": {
-    "test": "node test/unit.test.mjs && node test/world.test.mjs && node test/apply.test.mjs && node test/fusion.test.mjs && node test/ratelimit.test.mjs && node test/ui.test.mjs",
-    "smoke": "node test/smoke.mjs",
-    "live": "node test/rerun-live.mjs"
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "immediately": true,
-      "inject": []
-    }
-  }
+	"name": "dsh-daily-news",
+	"version": "0.3.0",
+	"description": "此刻热点：把国内热榜、21 家国际媒体与每日要闻融合成一张 20 条榜单（国际标题自动译中），可自定义关注话题；编辑部大屏风格，零 key 开箱即用，打开面板即刷新，带定时补跑、去重缓存与 webhook 投递。",
+	"license": "MIT",
+	"type": "module",
+	"exports": {
+		".": "./index.js",
+		"./client": "./client.js",
+		"./locale/*.json": "./locale/*.json",
+		"./icon": "./icon.svg",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"index.js",
+		"lib",
+		"client.js",
+		"cordis.patch.yml",
+		"locale/*.json",
+		"icon.svg",
+		"README.md",
+		"LICENSE"
+	],
+	"keywords": [
+		"dsh-plugin",
+		"deepseek-harness",
+		"dsh",
+		"news",
+		"daily-digest",
+		"hot-list",
+		"zhihu",
+		"60s"
+	],
+	"engines": {
+		"node": ">=22.19.0",
+		"dsh": "^0.2.3-alpha.4"
+	},
+	"scripts": {
+		"test": "node test/unit.test.mjs && node test/world.test.mjs && node test/apply.test.mjs && node test/fusion.test.mjs && node test/ratelimit.test.mjs && node test/ui.test.mjs",
+		"smoke": "node test/smoke.mjs",
+		"live": "node test/rerun-live.mjs"
+	},
+	"dsh": {
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"platform": "web",
+			"immediately": true,
+			"inject": []
+		}
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/KunWu1980/dsh-daily-news.git"
+	},
+	"homepage": "https://github.com/KunWu1980/dsh-daily-news#readme",
+	"bugs": {
+		"url": "https://github.com/KunWu1980/dsh-daily-news/issues"
+	}
 }
