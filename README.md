@@ -37,6 +37,8 @@ dsh plugin --profile desktop add dsh-daily-news
 
 本地目录安装：把本仓库目录放到固定位置，在 DSH 的 **Plugins → Add plugin** 选择该目录；或在支持 `plugin_manager` 的会话中安装该目录的绝对路径。装完重启/重载 profile，侧栏即出现「此刻热点」。
 
+兼容性：`0.3.1` 起要求 DSH `^0.3.0-rc.3`（`engines.dsh`）；DSH `0.2.x` 请用 `0.3.0` 及更早版本。
+
 ## 使用
 
 1. 侧栏点「此刻热点」打开面板（每次打开都会自动刷新最新新闻）。
