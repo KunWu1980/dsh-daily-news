@@ -1,5 +1,6 @@
 /** dsh-daily-news — scheduled Chinese hot-topic digest for DeepSeek Harness. */
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
@@ -15,7 +16,7 @@ import { fetchAllSources, buildDigest } from './lib/sources.js';
 import { fetchZhihuSearch, zhihuSecretOf } from './lib/zhihu.js';
 import { fetchWorldFeeds, mergeWorld, translateWorld } from './lib/world.js';
 import { fuseItems, renderFusedDigest } from './lib/fusion.js';
-import { deliverAll } from './lib/deliver.js';
+import { deliverTarget } from './lib/deliver.js';
 import { registerApi } from './lib/api.js';
 
 export const name = 'daily-news';
@@ -28,6 +29,23 @@ const VERSION = (() => {
     return '';
   }
 })();
+
+/** Client-generated delivery operation ids are opaque; only a safe shape is accepted. */
+function normalizeOperationId(value) {
+  const id = typeof value === 'string' ? value.trim() : '';
+  return /^[A-Za-z0-9._:-]{8,80}$/.test(id) ? id : '';
+}
+
+/** Stable identity of one delivery target without persisting its (possibly secret) URL. */
+function targetFingerprint(target) {
+  const t = target && typeof target === 'object' ? target : {};
+  const raw = JSON.stringify([String(t.type || ''), String(t.url || ''), String(t.key || ''), String(t.server || '')]);
+  try {
+    return createHash('sha256').update(raw).digest('hex').slice(0, 32);
+  } catch {
+    return raw;
+  }
+}
 
 // Keys the panel may persist as an overlay in stateDir/panel-config.json.
 // Everything else (targets, baseUrl, queries, ...) stays in the user's patch config.
@@ -166,6 +184,155 @@ export function apply(ctx, rawConfig) {
 
   let running = null;
 
+  // ---- Outbound delivery: one queue + a persisted per-operation ledger --------------
+  // /run and /deliver share this lock so a digest is never sent twice concurrently.
+  // Each operation id persists per-target results: a retry with the same id resumes only
+  // the targets that have not succeeded, and a completed operation replays its result.
+  let activeDelivery = null; // { date, digestKey, ids:Set<string>, promise }
+  const DELIVERY_LEDGER_MAX = 12;
+
+  function deliverySummary(results) {
+    const list = Array.isArray(results) ? results.filter(Boolean) : [];
+    const okCount = list.filter((r) => r && r.ok).length;
+    return { ok: list.length === 0 || okCount > 0, okCount, total: list.length, results: list };
+  }
+
+  function deliveryDigestKey(digest) {
+    return `${digest && digest.date || ''}|${digest && digest.generatedAt || ''}|${String(digest && digest.markdown || '').length}`;
+  }
+
+  function readDeliveryLedger() {
+    try {
+      const st = store.readState(dir()) || {};
+      return st.deliveryOps && typeof st.deliveryOps === 'object' && !Array.isArray(st.deliveryOps)
+        ? st.deliveryOps
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  // Successes from an earlier attempt of the same operation id AND the same digest,
+  // matched by target identity (not just index/type): a changed URL or a different target
+  // in that slot cannot inherit a success, while a pure reorder keeps its successes.
+  function priorDeliveryResults(operationId, targets, digestKey) {
+    if (!operationId) return null;
+    const entry = readDeliveryLedger()[operationId];
+    if (!entry || entry.digestKey !== digestKey || !Array.isArray(entry.results) || !Array.isArray(entry.targets)) return null;
+    const used = new Set();
+    const prior = targets.map((target) => {
+      const fp = targetFingerprint(target);
+      for (let j = 0; j < entry.targets.length; j++) {
+        if (used.has(j) || entry.targets[j] !== fp) continue;
+        const r = entry.results[j];
+        if (r && r.ok && r.type === target.type) { used.add(j); return r; }
+      }
+      return null;
+    });
+    return prior.some(Boolean) ? prior : null;
+  }
+
+  // Merge delivery fields into the *latest* state (another async writer may have updated
+  // other fields while this delivery was in flight).
+  function recordDelivery(date, digestKey, ids, results, targets) {
+    const delivery = deliverySummary(results);
+    const idList = Array.from(new Set(Array.from(ids || []).filter(Boolean)));
+    const stamp = new Date().toISOString();
+    try {
+      const st = store.readState(dir()) || {};
+      const ledger = { ...(st.deliveryOps && typeof st.deliveryOps === 'object' && !Array.isArray(st.deliveryOps) ? st.deliveryOps : {}) };
+      const targetIds = (Array.isArray(targets) ? targets : []).map(targetFingerprint);
+      for (const id of idList) {
+        ledger[id] = {
+          date,
+          digestKey,
+          targets: targetIds,
+          results: delivery.results.map((r) => ({ ...r })),
+          updatedAt: stamp,
+        };
+      }
+      const keys = Object.keys(ledger);
+      for (let i = 0; i < keys.length - DELIVERY_LEDGER_MAX; i++) delete ledger[keys[i]];
+      const previousIds = Array.isArray(st.deliveryOpIds) ? st.deliveryOpIds : (st.deliveryOpId ? [st.deliveryOpId] : []);
+      const allIds = Array.from(new Set([...previousIds, ...idList])).slice(-DELIVERY_LEDGER_MAX);
+      store.writeState(dir(), {
+        ...st,
+        delivery,
+        deliveryDate: date,
+        deliveryDigestKey: digestKey,
+        deliveryOpId: idList[idList.length - 1] || st.deliveryOpId || null,
+        deliveryOpIds: allIds,
+        deliveryAt: stamp,
+        deliveryOps: ledger,
+      });
+    } catch { /* ignore */ }
+    return delivery;
+  }
+
+  function startDelivery(digest, targets, date, operationId, initialResults) {
+    const digestKey = deliveryDigestKey(digest);
+    const entry = { date, digestKey, ids: new Set(operationId ? [operationId] : []), promise: null };
+    const job = (async () => {
+      const results = targets.map((target, i) => {
+        const prior = initialResults ? initialResults[i] : null;
+        return prior && prior.ok && prior.type === target.type ? prior : null;
+      });
+      try {
+        for (let i = 0; i < targets.length; i++) {
+          if (results[i]) continue; // a success from the earlier attempt is not sent again
+          results[i] = await deliverTarget(targets[i], digest);
+        }
+      } catch (e) {
+        const message = String(e && e.message ? e.message : e).slice(0, 200);
+        for (let i = 0; i < targets.length; i++) {
+          if (!results[i]) results[i] = { type: targets[i].type, ok: false, error: message };
+        }
+      }
+      const delivery = recordDelivery(date, digestKey, entry.ids, results, targets);
+      return { ok: !!delivery.ok, delivery, date };
+    })();
+    entry.promise = job;
+    activeDelivery = entry;
+    const clear = () => { if (activeDelivery === entry) activeDelivery = null; };
+    job.then(clear, clear);
+    return entry;
+  }
+
+  // Join an in-flight delivery for the same digest, otherwise wait for a different digest
+  // to finish and then start / resume. The returned result always carries the caller's
+  // own operation id while the ledger stores every id that joined the same attempt.
+  async function deliverWithLock(digest, targets, date, operationId) {
+    const opId = normalizeOperationId(operationId) || '';
+    const digestKey = deliveryDigestKey(digest);
+    for (let guard = 0; guard < 50; guard++) {
+      if (activeDelivery && activeDelivery.date === date) {
+        if (activeDelivery.digestKey === digestKey) {
+          if (opId) activeDelivery.ids.add(opId);
+          const joined = await activeDelivery.promise;
+          return { ...joined, ...(opId ? { operationId: opId } : {}) };
+        }
+        await activeDelivery.promise.catch(() => {});
+        continue;
+      }
+      const prior = priorDeliveryResults(opId, targets, digestKey);
+      if (prior && prior.every((r) => r && r.ok)) {
+        const delivery = deliverySummary(prior);
+        return { ok: !!delivery.ok, delivery, date, ...(opId ? { operationId: opId } : {}) };
+      }
+      const entry = startDelivery(digest, targets, date, opId, prior);
+      const result = await entry.promise;
+      return { ...result, ...(opId ? { operationId: opId } : {}) };
+    }
+    throw new Error('delivery queue is busy');
+  }
+
+  function newRunDeliveryId() {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return 'run-' + crypto.randomUUID();
+    } catch { /* ignore */ }
+    return 'run-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
   const getLive = () => live;
 
   function getStatusPayload(requestedDate) {
@@ -195,6 +362,13 @@ export function apply(ctx, rawConfig) {
         lastError: st.lastError || null,
         sourceHealth: st.sourceHealth || null,
         delivery: st.delivery || null,
+        deliveryDate: st.deliveryDate || null,
+        deliveryDigestKey: st.deliveryDigestKey || null,
+        deliveryOpId: st.deliveryOpId || null,
+        deliveryOpIds: Array.isArray(st.deliveryOpIds)
+          ? st.deliveryOpIds.slice(-10)
+          : (st.deliveryOpId ? [st.deliveryOpId] : []),
+        deliveryAt: st.deliveryAt || null,
       },
       dates,
       digest: digest
@@ -412,14 +586,23 @@ export function apply(ctx, rawConfig) {
       let delivery = null;
       // Silent runs (panel open / auto refresh) must never push to the user's phone.
       if (live.targets.length && !opts.silent) {
+        const operationId = normalizeOperationId(opts && opts.operationId) || newRunDeliveryId();
         try {
-          delivery = await deliverAll(live.targets, digest);
+          const sent = await deliverWithLock(digest, live.targets, today, operationId);
+          delivery = sent.delivery;
         } catch (e) {
           delivery = { ok: false, okCount: 0, total: live.targets.length, results: [], error: String(e?.message || e) };
         }
       }
 
+      // Re-read state right before writing. A concurrent /deliver may have written its
+      // delivery result and operation ids while this run was fetching sources; spreading
+      // the latest state keeps those fields instead of restoring the old stateBefore.
+      let latest = stateBefore;
+      try { latest = store.readState(dir()) || stateBefore; } catch { /* use stateBefore */ }
       store.writeState(dir(), {
+        ...stateBefore,
+        ...latest,
         version: 1,
         lastRunDate: today,
         lastAttemptDate: today,
@@ -427,15 +610,17 @@ export function apply(ctx, rawConfig) {
         lastStatus: 'ok',
         lastError: null,
         sourceHealth: digest.sourceHealth,
-        delivery: delivery || (stateBefore && stateBefore.delivery) || null,
+        delivery: delivery || latest.delivery || null,
       });
       log(`(${reason}) digest ${today}: ${digest.items.length} hot items, ${digest.news.length} brief news`);
       return { ok: true, date: today, digest, delivery };
     } catch (e) {
       const message = String(e && e.message ? e.message : e).slice(0, 500);
       try {
+        let latest = stateBefore;
+        try { latest = store.readState(dir()) || stateBefore; } catch { /* use stateBefore */ }
         store.writeState(dir(), {
-          ...stateBefore,
+          ...latest,
           lastAttemptDate: today,
           lastStatus: 'failed',
           lastError: message,
@@ -448,17 +633,56 @@ export function apply(ctx, rawConfig) {
     }
   }
 
-  async function redeliver() {
+  async function redeliver(opts = {}) {
+    const operationId = normalizeOperationId(opts && opts.operationId);
     const today = dateKeyOf(new Date(), live);
-    const digest = store.readDigest(dir(), today);
-    if (!digest) return { error: '今天还没有速报，请先生成。' };
-    if (!live.targets.length) return { error: '未配置投递渠道。' };
-    const delivery = await deliverAll(live.targets, digest);
+    // The panel can view and re-deliver an archived digest, so the requested date (when
+    // valid) — not always today — defines which digest this operation addresses.
+    const requested = /^\d{4}-\d{2}-\d{2}$/.test(String((opts && opts.date) || '')) ? String(opts.date) : today;
+    const digest = store.readDigest(dir(), requested);
+    if (!digest) {
+      return {
+        ok: false,
+        error: requested === today ? '今天还没有速报，请先生成。' : `没有 ${requested} 的速报存档，无法重投。`,
+        date: requested,
+      };
+    }
+    const digestKey = deliveryDigestKey(digest);
+    // A completed operation replays its stored per-target result — even if the digest's
+    // targets have changed since — but only for the same digest (date + content identity),
+    // never across digests.
+    if (operationId) {
+      const entry = readDeliveryLedger()[operationId];
+      if (entry && (entry.date !== requested || entry.digestKey !== digestKey)) {
+        // The id already belongs to another digest. Never overwrite that record (it is
+        // the only proof of what was already sent) and never reuse it across digests.
+        return {
+          ok: false,
+          error: '该投递编号已用于其他日期或其他速报，请改用新的投递编号。',
+          date: requested,
+          operationId,
+        };
+      }
+      if (entry && Array.isArray(entry.results) && entry.results.length
+        && entry.results.every((r) => r && r.ok)) {
+        const delivery = deliverySummary(entry.results);
+        return { ok: true, delivery, date: requested, operationId };
+      }
+    }
+    if (!live.targets.length) return { ok: false, error: '未配置投递渠道。', date: requested };
     try {
-      const st = store.readState(dir()) || {};
-      store.writeState(dir(), { ...st, delivery });
-    } catch { /* ignore */ }
-    return { ok: !!delivery.ok, delivery, date: today };
+      const sent = await deliverWithLock(digest, live.targets, requested, operationId);
+      return { ok: !!sent.ok, delivery: sent.delivery, date: requested, ...(operationId ? { operationId } : {}) };
+    } catch (e) {
+      const error = String(e && e.message ? e.message : e);
+      return {
+        ok: false,
+        error,
+        date: requested,
+        ...(operationId ? { operationId } : {}),
+        delivery: { ok: false, okCount: 0, total: live.targets.length, results: [], error },
+      };
+    }
   }
 
   async function updateConfig(patch) {

@@ -1,6 +1,6 @@
 {
 	"name": "dsh-daily-news",
-	"version": "0.3.1",
+	"version": "0.4.0",
 	"description": "此刻热点：把国内热榜、21 家国际媒体与每日要闻融合成一张 20 条榜单（国际标题自动译中），可自定义关注话题；编辑部大屏风格，零 key 开箱即用，打开面板即刷新，带定时补跑、去重缓存与 webhook 投递。",
 	"license": "MIT",
 	"type": "module",
@@ -37,7 +37,7 @@
 		"dsh": "^0.3.0-rc.3"
 	},
 	"scripts": {
-		"test": "node test/unit.test.mjs && node test/world.test.mjs && node test/apply.test.mjs && node test/fusion.test.mjs && node test/ratelimit.test.mjs && node test/ui.test.mjs",
+		"test": "node test/unit.test.mjs && node test/world.test.mjs && node test/apply.test.mjs && node test/fusion.test.mjs && node test/ratelimit.test.mjs && node test/ui.test.mjs && node test/ui-state.test.mjs && node test/delivery.test.mjs",
 		"smoke": "node test/smoke.mjs",
 		"live": "node test/rerun-live.mjs"
 	},
