@@ -34,7 +34,7 @@
 	],
 	"engines": {
 		"node": ">=22.19.0",
-		"dsh": "^0.3.0-rc.3"
+		"dsh": ">=0.3.0-rc.3"
 	},
 	"scripts": {
 		"test": "node test/unit.test.mjs && node test/world.test.mjs && node test/apply.test.mjs && node test/fusion.test.mjs && node test/ratelimit.test.mjs && node test/ui.test.mjs && node test/ui-state.test.mjs && node test/delivery.test.mjs",

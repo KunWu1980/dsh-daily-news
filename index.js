@@ -51,7 +51,7 @@ function targetFingerprint(target) {
 // Everything else (targets, baseUrl, queries, ...) stays in the user's patch config.
 const PERSIST_KEYS = [
   'enabled', 'time', 'itemCount', 'newsCount', 'sources', 'zhihuSecret',
-  'worldEnabled', 'worldTranslation', 'worldSources', 'focusTopics',
+  'worldEnabled', 'worldTranslation', 'worldRssProxy', 'worldSources', 'focusTopics',
   'fontSize', 'fontFamily',
 ];
 /** Daily ceiling for the keyless translation route, in source characters. */
@@ -479,6 +479,7 @@ export function apply(ctx, rawConfig) {
           const health = worldResults.map((r) => ({
             id: r.id, name: r.name, ok: !!r.ok,
             stale: !!r.stale, error: r.error || undefined,
+            viaProxy: !!r.viaProxy,
             count: Array.isArray(r.items) ? r.items.length : 0,
           }));
           let translationNote = '';
@@ -556,10 +557,15 @@ export function apply(ctx, rawConfig) {
       // One fused feed: Chinese hot lists + world agencies + the daily brief, ranked by
       // focus topics, heat and freshness. The panel and every delivery target read this.
       const worldHealth = digest.world && Array.isArray(digest.world.health) ? digest.world.health : [];
+      // C: when the domestic 60s brief is missing and world items exist, add one
+      // international brief line so the fused list never degrades to "all failed".
+      const briefNews = Array.isArray(digest.news) ? digest.news : [];
+      const hasWorld = digest.world && Array.isArray(digest.world.items) && digest.world.items.length > 0;
+      const fusedNews = briefNews.length ? briefNews : (hasWorld ? ['国际要闻（见下方国际媒体条目）'] : []);
       const fused = fuseItems({
         cnItems: digest.items,
         worldItems: digest.world && Array.isArray(digest.world.items) ? digest.world.items : [],
-        news: digest.news,
+        news: fusedNews,
         limit: live.itemCount,
         focusTopics: live.focusTopics,
         now: now.getTime(),
@@ -573,7 +579,7 @@ export function apply(ctx, rawConfig) {
         sourceHealth: [
           ...(digest.sourceHealth || []),
           ...worldHealth.map((h) => ({
-            name: h.name,
+            name: h.viaProxy ? `${h.name}（代理）` : h.name,
             ok: !!h.ok,
             stale: !!h.stale,
             error: h.error,

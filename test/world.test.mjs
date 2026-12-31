@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseFeed, mergeWorld, translateWorld, renderWorldSection, WORLD_FEEDS } from '../lib/world.js';
+import { parseFeed, mergeWorld, translateWorld, renderWorldSection, WORLD_FEEDS, wmProxyUrlOf, parseWmError } from '../lib/world.js';
 
 test('world feed catalog has major agencies and Google News workarounds', () => {
   const ids = WORLD_FEEDS.map((f) => f.id);
   assert.ok(ids.includes('bbc'));
   assert.ok(ids.includes('reuters'));
   assert.ok(ids.includes('ap'));
+  for (const f of ['aljazeera', 'scmp', 'nikkei', 'kyiv']) assert.ok(ids.includes(f), f + ' missing');
+  assert.equal(WORLD_FEEDS.length, 25);
   assert.ok(WORLD_FEEDS.find((f) => f.id === 'reuters').url.includes('news.google.com'));
   for (const feed of WORLD_FEEDS) assert.match(feed.url, /^https:\/\//);
 });
@@ -154,4 +156,17 @@ test('renderWorldSection lists translated headlines with their original and sour
   assert.match(md, new RegExp(`1\\. \\[塞尔维亚爆炸冲击TNT供应\\]\\(https:\\/\\/example\\.com\\/a\\)（Serbia blast hits TNT supply） — France 24 · ${local}`));
   assert.match(md, /2\. Kennedy airport collision injures three — CBS News/);
   assert.equal(renderWorldSection({ items: [] }), '');
+});
+
+test('wmProxyUrlOf encodes a feed URL into the WM RSS proxy endpoint', () => {
+  const feed = 'https://feeds.bbci.co.uk/news/world/rss.xml';
+  assert.equal(wmProxyUrlOf(feed), 'https://api.worldmonitor.app/api/rss-proxy?url=' + encodeURIComponent(feed));
+  assert.equal(wmProxyUrlOf(''), 'https://api.worldmonitor.app/api/rss-proxy?url=');
+});
+
+test('parseWmError extracts the JSON error message from a proxy refusal', () => {
+  assert.equal(parseWmError('{"error":"Domain not allowed"}'), 'Domain not allowed');
+  assert.equal(parseWmError('{"error":"Missing url parameter"}'), 'Missing url parameter');
+  assert.equal(parseWmError('<rss><channel></channel></rss>'), '代理返回不可解析');
+  assert.equal(parseWmError(''), '代理返回不可解析');
 });
