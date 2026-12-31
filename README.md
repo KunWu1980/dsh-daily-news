@@ -2,7 +2,7 @@
 
 DeepSeek Harness（DSH）热点速报插件：编辑部跑马灯大屏风格的中文热点看板。每次打开侧栏「此刻热点」面板都会强制拉取最新新闻，也可在对话里用工具获取、通过 webhook / Server酱 / Bark 推送到手机；另支持每日定时自动生成。
 
-**新闻源**：默认零密钥的 60s API 中文热榜（知乎/百度/微博 + 每日60秒要闻）+ 可选知乎官方搜索，再加 **21 个国际源**（BBC World、Guardian、NPR、France 24、DW、Euronews、CBC、NYT、Washington Post、WSJ、Le Monde、UN News、Korea Herald、CNBC 等公开 RSS；Reuters 与 AP 走 Google News 站点搜索源）。国内外新闻**融合成一张榜**（前 20 条），国际标题自动翻成中文：优先用宿主 `ctx.translator`（Google/Bing 匿名路由，**零 API key**），宿主没有翻译服务时自动走 MyMemory 免费接口，仍然失败就保留英文原文并如实提示——任何情况下面板都不会空白。
+**新闻源**：默认零密钥的 60s API 中文热榜（知乎/百度/微博 + 每日60秒要闻）+ 可选知乎官方搜索，再加 **25 个国际源**（BBC World、Guardian、NPR、France 24、DW、Euronews、CBC、NYT、Washington Post、WSJ、Le Monde、UN News、Korea Herald、CNBC、Al Jazeera、SCMP、Nikkei Asia、Kyiv Independent 等公开 RSS；Reuters 与 AP 走 Google News 站点搜索源）。直连被墙的源可**可选**走 [WorldMonitor 公共 RSS 代理](https://api.worldmonitor.app/api/rss-proxy) 再试一次（`worldRssProxy`，默认关）。国内外新闻**融合成一张榜**（前 20 条），国际标题自动翻成中文：优先用宿主 `ctx.translator`（Google/Bing 匿名路由，**零 API key**），宿主没有翻译服务时自动走 MyMemory 免费接口，仍然失败就保留英文原文并如实提示——任何情况下面板都不会空白。
 
 **默认零密钥开箱即用**：新闻源默认来自公开的 [60s API](https://github.com/vikiboss/60s)（知乎热榜、百度热搜、微博热搜、每日 60 秒要闻）。**可选增强**：配置你自己的知乎官方搜索 Access Secret 后，额外追加知乎搜索结果（标题、摘要、赞同/评论数、原文链接）。
 
@@ -20,7 +20,8 @@ DeepSeek Harness（DSH）热点速报插件：编辑部跑马灯大屏风格的�
 - **侧栏面板**：侧栏「此刻热点」入口 → 打开即先显示已存速报、再在后台刷新最新热点；可查看今日/历史速报、源健康状态、刷新新闻、重投，以及时间/条数/启用源/知乎密钥设置。
 - **对话工具 `daily_news`**：`run` / `redo` / `status` / `deliver` 四个动作。默认开启；`agentTool: false` 可关闭（节省每会话约 90 token 的工具清单）。
 - **可选投递**：通用 webhook（POST JSON）、Server酱、Bark，任一成功即算送达；部分失败后重试沿用同一投递编号，只续投失败渠道，不重发已成功渠道。`/run` 与 `/deliver` 共用同一投递队列。
-- **国际源可按需勾选**：设置里单独多选 21 家国际媒体（留空 = 全部），跨源去重、按新鲜度过滤旧闻（默认 96 小时）、自动中文翻译（主标题中文、副行英文原文）；被墙/超时的源进入 2 小时冷却并复用缓存，失败源如实提示，不编造。
+- **国际源可按需勾选**：设置里单独多选 25 家国际媒体（留空 = 全部），跨源去重、按新鲜度过滤旧闻（默认 96 小时）、自动中文翻译（主标题中文、副行英文原文）；被墙/超时的源进入 2 小时冷却并复用缓存，失败源如实提示，不编造。
+- **被墙源可选代理**：开启 `worldRssProxy` 后，直连失败的源会先尝试 [WorldMonitor 公共 RSS 代理](https://api.worldmonitor.app/api/rss-proxy)（Vercel 边缘出口，428 主机白名单）再回落 Google News；代理主机独立 2 秒起步退避，不挤占出版商自己的限流学习。默认关闭——代理本身也是第三方服务，本机到 `api.worldmonitor.app` 不通时开了也走不通，此时仍由 Google News 兜底。
 - **自定义关注话题**：设置里填 `G20`、`珠海航展`、`俄乌冲突`、`阿拉伯半岛` 等（逗号或换行分隔，最多 20 个），命中标题/副标题即加权置顶并打徽标。
 - **自适应节流（按源学限流）**：每个主机单独记一份「学到的手速」——遇到 429/403/503 就把请求间隔按 1.8 倍往上抬、并遵守 `Retry-After` 把该主机停车（最长 20 分钟），成功后每次刷新再把间隔往回调 15%，回到底噪为止。学习结果写进 `cache/rate-limit.json`，重启后继续生效；被停车的主机本轮直接用缓存出稿，如实标注「限流冷却 N 秒（学习间隔 X 秒）」，不会再硬撞接口。
 - **字号与字体可调**：设置里选字体（跟随界面 / 黑体 / 宋体 / 等宽）与字号（跟宿主字号，或 11–20px 自定义），改设置面板里的值即刻预览，保存后长期生效。
@@ -28,6 +29,13 @@ DeepSeek Harness（DSH）热点速报插件：编辑部跑马灯大屏风格的�
 - **本地、无遥测**：新闻与状态只存在本机 `$DSH_HOME/daily-news`，不上报任何使用数据。
 
 ## 更新日志
+
+### 0.4.1 — 2026-12-31
+
+- **国际源 21 → 25**：新增 Al Jazeera、SCMP、Nikkei Asia（官方 RSS + Google News 兜底）与 Kyiv Independent（官方 feed 已失效，直接走 Google News）；本机直连不通时自动落 Google News，条目照常呈现并译中。
+- **被墙源可选代理（默认关）**：`worldRssProxy` 开启后，直连失败的源先走 WorldMonitor 公共 RSS 代理再回落 Google News；代理主机独立 2 秒起步退避。面板源状态标「（代理）」，设置项与面板开关均已就位。
+- **brief 缺失兜底**：国内 60s 要闻抓不到但有国际条目时，插入一条「国际要闻」占位行，融合榜不再整块缺失。
+- **兼容性**：`engines.dsh` 由 `^0.3.0-rc.3` 放宽为 `>=0.3.0-rc.3`，DSH `0.4.x`（含 rc）不再判为不兼容。
 
 ### 0.4.0 — 2026-12-25
 
@@ -46,7 +54,7 @@ dsh plugin --profile desktop add dsh-daily-news
 
 本地目录安装：把本仓库目录放到固定位置，在 DSH 的 **Plugins → Add plugin** 选择该目录；或在支持 `plugin_manager` 的会话中安装该目录的绝对路径。装完重启/重载 profile，侧栏即出现「此刻热点」。
 
-兼容性：`0.3.1` 起要求 DSH `^0.3.0-rc.3`（`engines.dsh`）；DSH `0.2.x` 请用 `0.3.0` 及更早版本。
+兼容性：`0.4.1` 起 `engines.dsh` 为 `>=0.3.0-rc.3`，DSH `0.3.x` 与 `0.4.x`（含 rc）均可加载；`0.3.1` 及更早版本要求 `^0.3.0-rc.3`。
 
 ## 使用
 
@@ -102,7 +110,8 @@ dsh plugin --profile desktop add dsh-daily-news
 | `worldPerFeed` | `6` | 每个国际源最多取几条 |
 | `worldRequestGapMs` | `250` | 国际源请求间隔（毫秒），避免触发限流 |
 | `worldTranslation` | `true` | 是否把国际标题译成中文：宿主 `ctx.translator` → MyMemory 免费接口 → 保留原文（译文按标题缓存在状态目录，避免重复消耗免费额度） |
-| `worldSources` | `[]` | 启用的国际源 id 列表，留空 = 全部 21 家（如 `["bbc","reuters","unnews"]`） |
+| `worldRssProxy` | `false` | 直连失败时先走 [WorldMonitor 公共 RSS 代理](https://api.worldmonitor.app/api/rss-proxy)（428 主机白名单，Vercel 边缘出口），再回落 Google News；代理主机独立 2 秒起步退避。默认关 |
+| `worldSources` | `[]` | 启用的国际源 id 列表，留空 = 全部 25 家（如 `["bbc","reuters","unnews"]`） |
 | `focusTopics` | `[]` | 关注话题，命中标题/副标题即加权置顶，最多 20 个 |
 | `fontSize` | `0` | 面板阅读字号：`0` = 跟随宿主字号；也可设 11–20（px）。派生小字有 12px 下限 |
 | `fontFamily` | `"auto"` | 面板字体：`auto`(跟随界面)、`sans`(黑体)、`serif`(宋体)、`mono`(等宽) |
